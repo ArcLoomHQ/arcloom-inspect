@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arcloom-inspect"
+version = "0.1.0"
+requires-python = ">=3.9"
+description = "Local interactive run reports for ArcLoom JSONL traces"
+readme = "README.md"
+dependencies = ["arcloom>=0.1.6,<0.2"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+arcloom-inspect = "arcloom_inspect.__main__:main"
+
+[tool.setuptools.package-data]
+arcloom_inspect = ["report.html"]

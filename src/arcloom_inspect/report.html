@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArcLoom · 运行轨迹</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1e2c48;background:#f5f7fb;font:15px/1.6 system-ui,sans-serif}
+main{max-width:1150px;margin:32px auto;padding:0 22px}header{display:flex;align-items:center;gap:14px}
+header svg{width:42px}h1{font-size:24px}small,.sub{color:#586782}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0}
+.stat,article,nav{background:white;border:1px solid #dbe2ef;border-radius:12px;padding:16px}.stat b{display:block;font-size:25px}
+nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}input,select,button{border-radius:6px;border:1px solid #cfd9ea;color:inherit;padding:9px;font:inherit;background:white}
+button{cursor:pointer;color:#154baf}input[type=search]{flex:1;min-width:150px}article{margin-top:16px;overflow-wrap:anywhere}h2{margin:0;font-size:17px}
+.track{height:7px;border-radius:4px;overflow:hidden;background:#edf0fd;margin:12px 0}.track div{height:100%;background:#305be8}
+summary{display:grid;grid-template-columns:50px minmax(145px,2fr) 3fr 94px;gap:9px;cursor:pointer;align-items:center}
+details{border-top:1px solid #e8edf5;padding:9px 3px}summary:hover{background:#f4f7fe}details[open] summary{color:#174abb}
+.bad{color:#aa3425}.good{color:#097361}code,pre{font:13px/1.6 ui-monospace,monospace}pre{padding:14px;background:#f5f7fb;white-space:pre-wrap}
+@media(max-width:640px){summary{grid-template-columns:35px 1fr}main{padding:0 12px}}
+</style>
+<main><header><h1>ArcLoom · 运行轨迹</h1></header>
+<div class="stats" id="stats"></div><p class="sub">按本次记录的事件计数。主模型与辅助摘要分列，缺失用量的请求未按零费用处理。点击事件展开原始字段。</p>
+<nav><select aria-label="运行" id="pick"></select><input id="search" type="search" placeholder="搜索事件、组件或错误码"><label><input id="errors" type="checkbox"> 只看异常与重试</label><button id="reset">重置</button></nav>
+<section id="timeline"></section></main>
+<script id="data" type="application/json">__RUNS__</script>
+<script>
+const el = id => document.getElementById(id)
+const runs = JSON.parse(el('data').textContent)
+function add(parent,tag,text,cls=''){
+  const node=document.createElement(tag)
+  node.textContent=text
+  node.className=cls
+  parent.appendChild(node)
+  return node
+}
+const pick=el('pick'), search=el('search'), errors=el('errors')
+add(pick,'option','所有运行').value=''
+for(const run of runs) add(pick,'option',run.profile.slice(0,30)+' · '+run.id.slice(0,8)).value=run.id
+function show(){
+  const list=runs.filter(run=>!pick.value||pick.value===run.id)
+  el('stats').replaceChildren()
+  for(const [key,label] of [['steps','模型事件'],['tools','工具尝试'],['tokens','已知主模型 Token'],['auxiliary','已知摘要 Token'],['missing','用量不完整']]){
+    const box=add(el('stats'),'div',label,'stat')
+    add(box,'b',list.reduce((sum,run)=>sum+run[key],0))
+  }
+  const timeline=el('timeline')
+  timeline.replaceChildren()
+  const longest=Math.max(1,...list.map(run=>run.elapsed||0))
+  for(const run of list){
+    const box=add(timeline,'article','')
+    add(box,'h2',run.profile+' · '+run.status+(run.complete?'':' · 轨迹不完整'),run.status==='completed'?'good':'bad')
+    add(box,'code',run.id+'  '+(run.elapsed??'—')+' ms','sub')
+    if(run.parent){
+      const parent=add(box,'button','父运行 '+run.parent.slice(0,8))
+      parent.disabled=!runs.some(item=>item.id===run.parent)
+      parent.onclick=()=>{pick.value=run.parent;show()}
+    }
+    const bar=add(box,'div','','track')
+    add(bar,'div','').style.width=(100*(run.elapsed||0)/longest)+'%'
+    let count=0
+    for(const row of run.events){
+      const d=row.details
+      const bad=/failed|error|rejected|retry|fallback/.test(row.kind)||(row.kind==='run_finished'&&d.status!=='completed')
+      if((errors.checked&&!bad)||!JSON.stringify(row).toLowerCase().includes(search.value.toLowerCase()))continue
+      count++
+      const detail=add(box,'details','')
+      const line=add(detail,'summary','',bad?'bad':'')
+      add(line,'small','#'+row.sequence)
+      add(line,'code',row.kind)
+      add(line,'span',[d.tool,d.model,d.code,d.status,d.stage].filter(Boolean).join(' · '))
+      add(line,'small',d.elapsed_ms===undefined?'':d.elapsed_ms+' ms')
+      add(detail,'pre',JSON.stringify(row,null,2))
+    }
+    if(!count)add(box,'p','没有匹配的事件。','sub')
+  }
+}
+pick.onchange=search.oninput=errors.onchange=show
+el('reset').onclick=()=>{pick.value=search.value='';errors.checked=false;show()}
+show()
+</script></html>
