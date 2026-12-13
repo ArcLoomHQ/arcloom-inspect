@@ -1,5 +1,56 @@
 # arcloom-inspect
 
+将本地 JSONL 轨迹转换为交互式 HTML，查看父子调用、异常和已知 Token 用量。
+
+**Python 3.9+** · [版本 0.1.0](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+
+## 安装
+
+在 [ArcLoomHQ](https://github.com/ArcLoomHQ) 下检出以下依赖仓库，与本仓库放在同一级目录。安装命令包含下方示例和测试所需的本地组件。
+
+[arcloom](https://github.com/ArcLoomHQ/arcloom)
+
+激活虚拟环境，在本仓库根目录执行。
+
+```shell
+python -m pip install ../arcloom .
+```
+
+## 快速开始
+
+用一条模拟模型事件验证用量计算。将以下代码保存到临时目录下的 `demo.py`，用当前环境执行 `python demo.py`。
+
+```python
+from arcloom_inspect import summarize
+
+event = {"run_id": "demo", "sequence": 1, "timestamp": "2026-01-01T00:00:00Z",
+         "kind": "model_decided", "details": {"input_tokens": 2, "output_tokens": 3}}
+row = summarize([event])[0]
+print(row["tokens"], row["complete"])
+```
+
+预期输出
+
+```text
+5 False
+```
+
+## 使用说明
+
 从本地 JSONL 生成无外部脚本、无需服务端的交互式 HTML。安装后执行 `python -m arcloom_inspect results/traces --output results/run.html`。可选 `--run 运行编号` 选择指定运行及其子运行。读取单个文件时只能显示该文件包含的事件。默认只读取指定目录第一层的 jsonl 文件。
 
-打开 HTML 搜索事件名或错误码，按运行过滤，点击父运行或事件详情。按事件计数避免把子运行累计值重复相加。主模型和摘要的已知 Token 分开统计，未知用量保留计数。耗时条比较当前列表的墙钟时间，嵌套运行耗时不可相加。文件保留输入 Trace 的全部字段，仅在受信任的本地环境中保存，不要上传用户数据。运行 `python -m unittest discover -s tests -v` 验证解析、筛选和转义。
+打开 HTML 搜索事件名或错误码，按运行过滤，点击父运行或事件详情。按事件计数避免把子运行累计值重复相加。主模型和摘要的已知 Token 分开统计，未知用量保留计数。耗时条比较当前列表的墙钟时间，嵌套运行耗时不可相加。文件保留输入 Trace 的全部字段，仅在受信任的本地环境中保存，不要上传用户数据。
+
+## 测试与验证
+
+在仓库根目录运行[测试用例](tests/)。
+
+```shell
+python -m unittest discover -s tests -v
+```
+
+上面的快速示例和回归测试不需要远程模型凭据。提交问题时请附上 Python 版本、最小输入和预期结果，并删去本地凭据与用户数据。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](LICENSE)，SPDX 标识为 `Apache-2.0`。
