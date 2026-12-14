@@ -141,6 +141,11 @@ def public_view(events):
         for k in ("parent_run_id", "child_run_id", "previous_run_id", "tool", "model", "profile"):
             if data.get(k):
                 details[k] = opaque(data[k])
+        summary = data.get("budget", {}).get("summary_model", {})
+        if summary:
+            details["budget"] = {"summary_model": {k: summary[k] for k in
+                                  ("input_tokens","output_tokens","missing_usage")
+                                  if type(summary.get(k)) is int and summary[k] >= 0}}
         if data.get("status") in ("completed", "failed", "cancelled", "paused", "timeout", "waiting", "needs_input"):
             details["status"] = data["status"]
         result.append({"run_id": opaque(event["run_id"]), "sequence": event["sequence"],
@@ -156,16 +161,42 @@ def totals(runs, rates=None):
     by_status = defaultdict(int)
     for row in runs:
         by_status[row["status"]] += 1
+        counted = set()
         for e in row["events"]:
             if e["kind"] not in ("model_decided", "model_failed", "model_interrupted"):
                 continue
             data = e["details"]
+            step = data.get("step", e["sequence"])
+            if step in counted:
+                continue
+            counted.add(step)
             inputs, outputs = data.get("input_tokens"), data.get("output_tokens")
             pair = (rates or {}).get(data.get("model"))
             if not pair or not all(type(n) is int and n >= 0 for n in (inputs, outputs)):
                 unpriced += 1
                 continue
-            price += (Decimal(str(pair[0])) * inputs + Decimal(str(pair[1])) * outputs) / 1_000_000
+            cached = data.get("cached_input_tokens")
+            if len(pair) == 3 and (type(cached) is not int or not 0 <= cached <= inputs):
+                unpriced += 1
+                continue
+            cached = 0 if len(pair) != 3 else cached
+            price += (Decimal(str(pair[0])) * (inputs - cached) + Decimal(str(pair[1])) * outputs
+                      + Decimal(str(pair[-1])) * cached) / 1_000_000
     return {"known_main_cost": str(price), "unpriced_requests": unpriced, "statuses": dict(by_status),
             **{k: sum(r[k] for r in runs) for k in ("tokens", "steps", "tools", "missing", "auxiliary")},
             "incomplete": sum(not r["complete"] for r in runs)}
+
+
+def monitor(runs, *, max_ms=None, max_failure_rate=None):
+    """Aggregate terminal latency and report local threshold violations without sending alerts."""
+    from math import ceil
+    sample = sorted(r["elapsed"] for r in runs if type(r.get("elapsed")) in (float, int))
+    p95 = sample[ceil(len(sample) * .95) - 1] if sample else None
+    failed = sum(r["status"] not in ("completed","needs_input","waiting","paused") for r in runs)
+    rate = failed / len(runs) if runs else None
+    alerts = []
+    if max_ms is not None and p95 is not None and p95 > max_ms:
+        alerts.append("p95_ms")
+    if max_failure_rate is not None and rate is not None and rate > max_failure_rate:
+        alerts.append("failure_rate")
+    return {"p95_ms": p95, "failure_rate": rate, "alerts": alerts, "runs":len(runs)}
