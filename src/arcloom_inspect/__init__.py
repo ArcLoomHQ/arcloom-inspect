@@ -214,3 +214,13 @@ def monitor(runs, *, max_ms=None, max_failure_rate=None):
     if max_failure_rate is not None and rate is not None and rate > max_failure_rate:
         alerts.append("failure_rate")
     return {"p95_ms": p95, "failure_rate": rate, "alerts": alerts, "runs":len(runs)}
+
+
+def export_review(events, state, *, authorize):
+    """Share aggregate state and numeric events only after application authorization."""
+    if not callable(authorize) or authorize() is not True:
+        raise PermissionError("Review export denied")
+    clean = public_view(events)
+    runs = summarize(clean)
+    return {"schema": 1, "state": {"history_entries":len(state.history)},
+            "runs": runs, "summary": totals(runs)}
