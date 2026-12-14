@@ -2,7 +2,7 @@
 
 将本地 JSONL 轨迹转换为交互式 HTML，查看父子调用、异常和已知 Token 用量。
 
-**Python 3.9+** · [版本 0.1.0](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.1](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -36,6 +36,10 @@ print(row["tokens"], row["complete"])
 ```
 
 ## 使用说明
+
+### 用量核对与分享
+
+命令行默认生成去除原始内容、替换运行标识的报告。只有受信任的本地复查才使用 `--private`。`public_view(events)` 按白名单保留计数，`compare(left, right)` 检查两次运行首次行为分歧，`totals(rows, rates)` 按模型的每百万输入和输出单价汇总已知费用，缺失用量和价格分别记录。旧日志若缺少终态或模型结算会标为不完整。
 
 从本地 JSONL 生成无外部脚本、无需服务端的交互式 HTML。安装后执行 `python -m arcloom_inspect results/traces --output results/run.html`。可选 `--run 运行编号` 选择指定运行及其子运行。读取单个文件时只能显示该文件包含的事件。默认只读取指定目录第一层的 jsonl 文件。
 

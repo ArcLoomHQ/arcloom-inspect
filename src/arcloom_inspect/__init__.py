@@ -3,6 +3,9 @@
 from collections import defaultdict
 from datetime import datetime
 import json
+from itertools import zip_longest
+from hashlib import sha256
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -53,9 +56,26 @@ def summarize(events, run_id=None):
         numbers = [event["sequence"] for event in rows]
         complete = bool(start and end and numbers == list(range(1, len(numbers) + 1)))
         known, unknown, auxiliary = 0, 0, 0
+        pending, attempts, seen_steps = set(), 0, set()
+        issues = []
         for event in rows:
             data = event["details"]
-            if event["kind"] in ("model_decided", "model_failed"):
+            kind = event["kind"]
+            tool_key = (data.get("step"), data.get("tool"), data.get("attempt"))
+            if kind == "tool_started":
+                pending.add(tool_key)
+                attempts += 1
+            elif kind in ("tool_failed", "tool_completed", "tool_aborted"):
+                if tool_key not in pending:
+                    issues.append("orphan_tool_outcome")
+                pending.discard(tool_key)
+                if data.get("invoked") is False:
+                    attempts -= 1
+            if kind in ("model_decided", "model_failed", "model_interrupted"):
+                key_step = data.get("step", event["sequence"])
+                if key_step in seen_steps:
+                    continue
+                seen_steps.add(key_step)
                 usage = [data.get(field) for field in ("input_tokens", "output_tokens")]
                 known += sum(n for n in usage if type(n) is int and n >= 0)
                 unknown += int(any(type(n) is not int or n < 0 for n in usage))
@@ -63,11 +83,20 @@ def summarize(events, run_id=None):
                 summary = data.get("budget", {}).get("summary_model", {})
                 auxiliary += summary.get("input_tokens", 0) + summary.get("output_tokens", 0)
                 unknown += summary.get("missing_usage", 0)
+        if pending:
+            issues.append("unsettled_tool")
+        if not any(e["kind"] == "run_resumed" for e in rows):
+            if end.get("steps", len(seen_steps)) != len(seen_steps):
+                issues.append("missing_model_outcome")
+                unknown += max(0, end.get("steps", 0) - len(seen_steps))
+            if end.get("tool_calls", attempts) != attempts:
+                issues.append("tool_count_mismatch")
+        if not complete:
+            issues.append("event_sequence")
         result.append(dict(
             id=key, parent=parents.get(key), profile=start.get("profile", "unknown"),
-            status=end.get("status", "incomplete"), complete=complete, elapsed=end.get("elapsed_ms"),
-            steps=sum(e["kind"] in ("model_decided", "model_failed") for e in rows),
-            tools=sum(e["kind"] == "tool_started" for e in rows),
+            status=end.get("status", "incomplete"), complete=not issues, issues=issues, elapsed=end.get("elapsed_ms"),
+            steps=len(seen_steps), tools=max(0, attempts),
             tokens=known, missing=unknown, auxiliary=auxiliary, events=rows,
         ))
     return result
@@ -78,3 +107,65 @@ def render(runs):
     template = Path(__file__).with_name("report.html").read_text(encoding="utf8")
     data = json.dumps(runs, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")
     return template.replace("__RUNS__", data)
+
+
+def compare(left, right):
+    """Report the first observable behavior difference without exposing tool inputs."""
+    def signature(event):
+        if event is None:
+            return None
+        data = event["details"]
+        return (event["kind"], *(data.get(key) for key in
+                ("model", "tool", "stage", "code", "action", "status", "input_tokens", "output_tokens")))
+
+    for position, (a, b) in enumerate(zip_longest(left["events"], right["events"]), 1):
+        if signature(a) != signature(b):
+            return {"position": position, "left": signature(a), "right": signature(b)}
+    return None
+
+
+def public_view(events):
+    """Drop free text and all extension data, preserving topology and numeric usage."""
+    def opaque(value):
+        return sha256(str(value).encode()).hexdigest()[:16]
+
+    allowed = {"run_started", "run_finished", "run_resumed", "context_built", "context_rejected",
+               "tool_started", "tool_completed", "tool_aborted", "tool_failed", "tool_retrying",
+               "tool_rejected", "model_decided", "model_failed", "model_interrupted", "child_finished",
+               "child_started", "strategy_step", "component_error", "run_paused", "run_waiting"}
+    result = []
+    for event in events:
+        data = event["details"]
+        details = {k: data[k] for k in ("step", "attempt", "steps", "tool_calls", "elapsed_ms", "input_tokens",
+                                      "output_tokens", "invoked") if type(data.get(k)) in (int, float, bool)}
+        for k in ("parent_run_id", "child_run_id", "previous_run_id", "tool", "model", "profile"):
+            if data.get(k):
+                details[k] = opaque(data[k])
+        if data.get("status") in ("completed", "failed", "cancelled", "paused", "timeout", "waiting", "needs_input"):
+            details["status"] = data["status"]
+        result.append({"run_id": opaque(event["run_id"]), "sequence": event["sequence"],
+                       "kind": event["kind"] if event["kind"] in allowed else "other",
+                       "timestamp": datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).isoformat(),
+                       "details": details})
+    return result
+
+
+def totals(runs, rates=None):
+    """Use supplied input/output prices per million. Never extrapolate missing prices."""
+    price, unpriced = Decimal(0), 0
+    by_status = defaultdict(int)
+    for row in runs:
+        by_status[row["status"]] += 1
+        for e in row["events"]:
+            if e["kind"] not in ("model_decided", "model_failed", "model_interrupted"):
+                continue
+            data = e["details"]
+            inputs, outputs = data.get("input_tokens"), data.get("output_tokens")
+            pair = (rates or {}).get(data.get("model"))
+            if not pair or not all(type(n) is int and n >= 0 for n in (inputs, outputs)):
+                unpriced += 1
+                continue
+            price += (Decimal(str(pair[0])) * inputs + Decimal(str(pair[1])) * outputs) / 1_000_000
+    return {"known_main_cost": str(price), "unpriced_requests": unpriced, "statuses": dict(by_status),
+            **{k: sum(r[k] for r in runs) for k in ("tokens", "steps", "tools", "missing", "auxiliary")},
+            "incomplete": sum(not r["complete"] for r in runs)}
