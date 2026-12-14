@@ -58,10 +58,20 @@ def summarize(events, run_id=None):
         known, unknown, auxiliary = 0, 0, 0
         pending, attempts, seen_steps = set(), 0, set()
         issues = []
+        children, settled_children, dispatches = 0, set(), set()
         for event in rows:
             data = event["details"]
             kind = event["kind"]
             tool_key = (data.get("step"), data.get("tool"), data.get("attempt"))
+            if kind == "child_started":
+                children += 1
+            if kind == "child_finished":
+                child = data.get("child_run_id")
+                if child not in groups or parents.get(child) != key or child in settled_children:
+                    issues.append("missing_child_trace")
+                settled_children.add(child)
+            if kind == "model_dispatched":
+                dispatches.add(data.get("step"))
             if kind == "tool_started":
                 pending.add(tool_key)
                 attempts += 1
@@ -83,6 +93,10 @@ def summarize(events, run_id=None):
                 summary = data.get("budget", {}).get("summary_model", {})
                 auxiliary += summary.get("input_tokens", 0) + summary.get("output_tokens", 0)
                 unknown += summary.get("missing_usage", 0)
+        if children != len(settled_children):
+            issues.append("unsettled_child")
+        if dispatches - seen_steps:
+            issues.append("unsettled_model")
         if pending:
             issues.append("unsettled_tool")
         if not any(e["kind"] == "run_resumed" for e in rows):
@@ -132,7 +146,7 @@ def public_view(events):
     allowed = {"run_started", "run_finished", "run_resumed", "context_built", "context_rejected",
                "tool_started", "tool_completed", "tool_aborted", "tool_failed", "tool_retrying",
                "tool_rejected", "model_decided", "model_failed", "model_interrupted", "child_finished",
-               "child_started", "strategy_step", "component_error", "run_paused", "run_waiting"}
+               "child_started", "model_dispatched", "tool_dispatched", "strategy_step", "component_error", "run_paused", "run_waiting"}
     result = []
     for event in events:
         data = event["details"]

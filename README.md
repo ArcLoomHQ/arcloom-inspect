@@ -2,7 +2,7 @@
 
 将本地 JSONL 轨迹转换为交互式 HTML，查看父子调用、异常和已知 Token 用量。
 
-**Python 3.9+** · [版本 0.1.1](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.2](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -36,6 +36,8 @@ print(row["tokens"], row["complete"])
 ```
 
 ## 使用说明
+
+缺失已调度模型的终态、缺失子运行文件或缺失子运行结束记录会在 issues 中标出。单文件导出可能缺少子轨迹，建议传入同一批运行的目录。
 
 `monitor(rows, max_ms=..., max_failure_rate=...)` 汇总当前样本的 P95 延迟与失败比例，返回本地预警列表。totals 支持输入、输出、缓存输入三档每百万价格。没有缓存拆分数据的三档请求会列为未定价。不要将估算金额当成服务商账单。
 
