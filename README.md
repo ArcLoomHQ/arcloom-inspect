@@ -2,7 +2,7 @@
 
 将本地 JSONL 轨迹转换为交互式 HTML，查看父子调用、异常和已知 Token 用量。
 
-**Python 3.9+** · [版本 0.1.3](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.4](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -50,6 +50,10 @@ print(row["tokens"], row["complete"])
 从本地 JSONL 生成无外部脚本、无需服务端的交互式 HTML。安装后执行 `python -m arcloom_inspect results/traces --output results/run.html`。可选 `--run 运行编号` 选择指定运行及其子运行。读取单个文件时只能显示该文件包含的事件。默认只读取指定目录第一层的 jsonl 文件。
 
 打开 HTML 搜索事件名或错误码，按运行过滤，点击父运行或事件详情。按事件计数避免把子运行累计值重复相加。主模型和摘要的已知 Token 分开统计，未知用量保留计数。耗时条比较当前列表的墙钟时间，嵌套运行耗时不可相加。文件保留输入 Trace 的全部字段，仅在受信任的本地环境中保存，不要上传用户数据。
+
+### 两次运行并排核对
+
+`from arcloom_inspect.comparison import render_pair` 后，传入两组只包含同一任务各一次运行的事件，调用 `render_pair(left, right, authorize=check)` 返回离线 HTML。按顺序核对决策、工具、状态、输入输出用量，可在事件详情中提供 `evidence_id`、`result_sha256`、`cost_units`。只显示差异类别，不展示原值。未记录字段的对比结果保持未知。这里不会调用模型、工具或恢复写入。[对照测试](tests/test_comparison.py)
 
 ## 测试与验证
 

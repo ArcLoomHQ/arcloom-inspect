@@ -149,6 +149,8 @@ def public_view(events):
                "child_started", "model_dispatched", "tool_dispatched", "strategy_step", "component_error", "run_paused", "run_waiting"}
     result = []
     for event in events:
+        if type(event["sequence"]) is not int or event["sequence"] < 1:
+            raise ValueError("Invalid review sequence")
         data = event["details"]
         details = {k: data[k] for k in ("step", "attempt", "steps", "tool_calls", "elapsed_ms", "input_tokens",
                                       "output_tokens", "invoked") if type(data.get(k)) in (int, float, bool)}
