@@ -8,6 +8,8 @@ from hashlib import sha256
 from decimal import Decimal
 from pathlib import Path
 
+from arcloom.control import auxiliary_usage
+
 
 def read_events(path):
     source = Path(path)
@@ -90,7 +92,7 @@ def summarize(events, run_id=None):
                 known += sum(n for n in usage if type(n) is int and n >= 0)
                 unknown += int(any(type(n) is not int or n < 0 for n in usage))
             if event["kind"] in ("context_built", "context_rejected"):
-                summary = data.get("budget", {}).get("summary_model", {})
+                summary = auxiliary_usage(data.get("budget", {}))
                 auxiliary += summary.get("input_tokens", 0) + summary.get("output_tokens", 0)
                 unknown += summary.get("missing_usage", 0)
         if children != len(settled_children):
@@ -157,11 +159,10 @@ def public_view(events):
         for k in ("parent_run_id", "child_run_id", "previous_run_id", "tool", "model", "profile"):
             if data.get(k):
                 details[k] = opaque(data[k])
-        summary = data.get("budget", {}).get("summary_model", {})
-        if summary:
-            details["budget"] = {"summary_model": {k: summary[k] for k in
-                                  ("input_tokens","output_tokens","missing_usage")
-                                  if type(summary.get(k)) is int and summary[k] >= 0}}
+        if event["kind"] in ("context_built", "context_rejected"):
+            usage = auxiliary_usage(data.get("budget", {}))
+            if usage:
+                details["budget"] = {"auxiliary_usage": usage}
         if data.get("status") in ("completed", "failed", "cancelled", "paused", "timeout", "waiting", "needs_input"):
             details["status"] = data["status"]
         result.append({"run_id": opaque(event["run_id"]), "sequence": event["sequence"],

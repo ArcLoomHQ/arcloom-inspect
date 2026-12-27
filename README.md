@@ -2,7 +2,7 @@
 
 将本地 JSONL 轨迹转换为交互式 HTML，查看父子调用、异常和已知 Token 用量。
 
-**Python 3.9+** · [版本 0.1.4](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.5](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -36,6 +36,8 @@ print(row["tokens"], row["complete"])
 ```
 
 ## 使用说明
+
+0.1.5 要求 `arcloom>=0.1.21,<0.2`。准备上下文时已消费的辅助用量在 `context_built` 和 `context_rejected` 都计入 `auxiliary`。当前读取 `budget.auxiliary_usage` 的总数，旧日志没有这个字段时读取 `summary_model`。同时存在时只计算一次。分享视图只保留这三项非负整数，分别是输入、输出和缺失用量次数。主模型定价仍单独计算。
 
 `export_review(events, state, authorize=...)` 要求应用显式授权后才返回可导出的审阅对象。状态只保留历史条数，原始请求、答复、异常文本和自定义插件字段均不复制。该方法不删除调用方原有的日志和快照。
 
